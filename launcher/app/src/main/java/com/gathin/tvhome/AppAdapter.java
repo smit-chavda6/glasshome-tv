@@ -97,6 +97,12 @@ public class AppAdapter extends RecyclerView.Adapter<AppAdapter.Holder> {
     }
 
     static final float FOCUS_SCALE = 1.10f;
+    /** Home settings' Dock style, Capsule: round icons in a pill-shaped band, the focused one lifted. */
+    static boolean CAPSULE;
+    /** How far a focused icon rises in the capsule dock, in dp. */
+    static final float LIFT_DP = 7f;
+    /** Extra room above each dock icon so the focused one (scaled and lifted) is never clipped. */
+    static final float DOCK_HEADROOM_DP = 8f;
     /** Design size of a tile (dp); tiles shrink from here when the columns don't fit, see tileWidthPx. */
     static final float DESIGN_W_DP = 180f, DESIGN_H_DP = 101f;
 
@@ -259,6 +265,10 @@ public class AppAdapter extends RecyclerView.Adapter<AppAdapter.Holder> {
             ViewGroup.LayoutParams itemLp = v.getLayoutParams();
             itemLp.width = w + Math.round(DOCK_GAP_DP * density);
             v.setLayoutParams(itemLp);
+            // Headroom above the icon: the dock clips at its top padding, and the focused icon grows and
+            // lifts past the item's own 8dp, which cut a flat strip off the top of its circle.
+            v.setPadding(v.getPaddingLeft(), v.getPaddingTop() + Math.round(DOCK_HEADROOM_DP * density),
+                    v.getPaddingRight(), v.getPaddingBottom());
             // Liquid glass rim and sheen over the icon (Home settings: Glass icon edges).
             LauncherPrefs prefs = LauncherPrefs.get(ctx);
             // Clear icons are see-through glass: no dark tile behind them.
@@ -296,6 +306,8 @@ public class AppAdapter extends RecyclerView.Adapter<AppAdapter.Holder> {
         h.name.setAlpha(focused ? 1f : 0f);
         h.card.setScaleX(focused ? FOCUS_SCALE : 1f);
         h.card.setScaleY(focused ? FOCUS_SCALE : 1f);
+        h.card.setTranslationY(focused && CAPSULE
+                ? -LIFT_DP * h.card.getResources().getDisplayMetrics().density : 0f);
         if (position < dockSize && e.icon != null) {
             // Dock: the app icon fills the square; adaptive icons drop the system mask (a circle on Google TV)
             // and show their layers full bleed, so the tile's rounded outline is the only shape.
@@ -534,7 +546,7 @@ public class AppAdapter extends RecyclerView.Adapter<AppAdapter.Holder> {
         return e.ambient;
     }
 
-    private static int vividColor(Drawable live) {
+    static int vividColor(Drawable live) {
         if (live == null) return 0xFF444444;
         // Draw a private copy: changing the bounds of the drawable an ImageView shows would blank the tile.
         Drawable d = live.getConstantState() != null ? live.getConstantState().newDrawable().mutate() : live;
@@ -578,7 +590,7 @@ public class AppAdapter extends RecyclerView.Adapter<AppAdapter.Holder> {
 
     /** Corner radius for a tile of this width: 16dp at the design width, proportionally less when smaller. */
     static float cornerRadius(int tileWidthPx, int tileHeightPx, float density) {
-        if (tileWidthPx == tileHeightPx) return 0.225f * tileWidthPx;   // dock square: app-icon corners
+        if (tileWidthPx == tileHeightPx) return (CAPSULE ? 0.5f : 0.225f) * tileWidthPx;   // dock square: app-icon corners, or round
         return 16f * density * Math.min(1f, tileWidthPx / (DESIGN_W_DP * density));
     }
 
@@ -619,18 +631,24 @@ public class AppAdapter extends RecyclerView.Adapter<AppAdapter.Holder> {
 
             card.setOnFocusChangeListener((view, focused) -> {
                 float s = focused ? FOCUS_SCALE : 1.0f;
+                float lift = focused && CAPSULE ? -LIFT_DP * density : 0f;
                 view.animate().cancel();
                 name.animate().cancel();
+                // Capsule dock: a streak of light glides across the icon as it takes focus.
+                if (CAPSULE && getItemViewType() == TYPE_DOCK) {
+                    if (focused) ShineSweep.on(view).play();
+                    else ShineSweep.on(view).stop();
+                }
                 if (reducedMotion) {
                     // No overshoot: the extra frames redraw the banner and the dock band on a weak GPU.
-                    view.animate().scaleX(s).scaleY(s)
+                    view.animate().scaleX(s).scaleY(s).translationY(lift)
                             .setDuration(focused ? 120 : 80)
                             .setInterpolator(new DecelerateInterpolator())
                             .withLayer()
                             .start();
                     name.animate().alpha(focused ? 1f : 0f).setDuration(100).start();
                 } else {
-                    view.animate().scaleX(s).scaleY(s)
+                    view.animate().scaleX(s).scaleY(s).translationY(lift)
                             .setDuration(focused ? 260 : 180)
                             .setInterpolator(new OvershootInterpolator(focused ? 1.6f : 0f))
                             .withLayer()

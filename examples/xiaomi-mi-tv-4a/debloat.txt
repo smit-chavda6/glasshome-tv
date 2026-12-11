@@ -7,6 +7,14 @@
 #
 # Known quirk on this firmware: default_input_method points at com.baidu.input, which is not
 # installed, so no keyboard appears in search fields. Set Gboard as the IME (see README gotchas).
+#
+# PatchWall at power-on (seen on firmware 21.7.23.2591, PatchWall 4.21.148, 2026-11): the firmware
+# re-enables com.mitv.tvhome.atv, com.mitv.tvhome.mitvplus and com.xiaomi.mitv.updateservice at every
+# boot (the other disables here survive), and system_server's MiTVDisplayInjector then starts
+# PatchWall over the replacement launcher whenever these global settings are on. Turn them off:
+#   tools/tv.py 'settings put global patchwall_enable false; settings put global set_patchwall_default 0'
+# Undo with true / 1. The packages still come back and idle in the background, but Home stays on
+# the launcher. Check the settings again if PatchWall reappears after a Xiaomi update.
 
 # Xiaomi telemetry
 com.miui.tv.analytics

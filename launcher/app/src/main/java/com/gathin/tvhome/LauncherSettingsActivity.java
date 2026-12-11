@@ -98,6 +98,10 @@ public class LauncherSettingsActivity extends Activity {
         col.addView(hint);
 
         col.addView(section(R.string.ls_dock));
+        col.addView(chooser(R.string.ls_dock_style, LauncherPrefs.DOCK_STYLE, 0, new String[]{
+                getString(R.string.ls_dock_classic), getString(R.string.ls_dock_capsule)}));
+        col.addView(toggle(R.string.ls_dock_name, LauncherPrefs.DOCK_NAME, false));
+        col.addView(toggle(R.string.ls_dock_autohide, LauncherPrefs.DOCK_AUTOHIDE, false));
         col.addView(stepper(R.string.ls_icon_size, LauncherPrefs.ICON, LauncherPrefs.DEF_ICON_DP, 32, 104, 4, "dp"));
         col.addView(stepper(R.string.ls_spacing, LauncherPrefs.GAP, LauncherPrefs.DEF_GAP_DP, 6, 40, 2, "dp"));
         col.addView(stepper(R.string.ls_visible, LauncherPrefs.VISIBLE, LauncherPrefs.DEF_VISIBLE, 4, 10, 1, ""));
@@ -117,12 +121,36 @@ public class LauncherSettingsActivity extends Activity {
 
         col.addView(section(R.string.ls_clock));
         col.addView(toggle(R.string.ls_show_clock, LauncherPrefs.SHOW_CLOCK));
+        col.addView(chooser(R.string.ls_clock_style, LauncherPrefs.CLOCK_STYLE, 0, new String[]{
+                getString(R.string.ls_clock_classic), getString(R.string.ls_clock_big)}));
         col.addView(toggle(R.string.ls_show_date, LauncherPrefs.SHOW_DATE));
         col.addView(stepper(R.string.ls_clock_size, LauncherPrefs.CLOCK, LauncherPrefs.DEF_CLOCK_SP, 48, 140, 4, ""));
         col.addView(stepper(R.string.ls_clock_weight, LauncherPrefs.CLOCK_WEIGHT, LauncherPrefs.DEF_CLOCK_WEIGHT, 100, 900, 50, ""));
         col.addView(stepper(R.string.ls_clock_shadow, LauncherPrefs.CLOCK_SHADOW, LauncherPrefs.DEF_CLOCK_SHADOW, 0, 100, 10, "%"));
         col.addView(stepper(R.string.ls_date_size, LauncherPrefs.DATE, LauncherPrefs.DEF_DATE_SP, 12, 40, 1, ""));
         col.addView(stepper(R.string.ls_clock_top, LauncherPrefs.CLOCK_TOP, LauncherPrefs.DEF_CLOCK_TOP_DP, 0, 320, 4, "dp"));
+
+        col.addView(section(R.string.ls_aerial_section));
+        col.addView(hint(R.string.ls_aerial_hint));
+        col.addView(chooser(R.string.ls_aerial_videos, LauncherPrefs.AERIAL_CAT, 0, new String[]{
+                getString(R.string.ls_aerial_all), getString(R.string.ls_aerial_space),
+                getString(R.string.ls_aerial_landscapes), getString(R.string.ls_aerial_cities),
+                getString(R.string.ls_aerial_underwater)}));
+        col.addView(chooser(R.string.ls_aerial_quality, LauncherPrefs.AERIAL_QUALITY, 0,
+                new String[]{"1080p", "1080p HEVC", "4K (max)"}));
+        String[] every = new String[AerialWallpaper.MINUTES.length];
+        for (int i = 0; i < every.length; i++) every[i] = AerialWallpaper.MINUTES[i] + " min";
+        col.addView(chooser(R.string.ls_aerial_every, LauncherPrefs.AERIAL_EVERY, AerialWallpaper.DEF_EVERY, every));
+        col.addView(toggle(R.string.ls_aerial_name, LauncherPrefs.AERIAL_NAME, true));
+        View next = row(text(getString(R.string.ls_aerial_next), 15, 0xE6FFFFFF, 400),
+                text(getString(R.string.ls_aerial_next_go), 15, 0xFFFFFFFF, 500));
+        next.setOnClickListener(v -> prefs.putInt(LauncherPrefs.AERIAL_NEXT, prefs.getInt(LauncherPrefs.AERIAL_NEXT, 0) + 1));
+        col.addView(next);
+
+        col.addView(section(R.string.ls_weather_section));
+        col.addView(hint(R.string.ls_weather_hint));
+        col.addView(toggle(R.string.ls_weather, LauncherPrefs.WEATHER, false));
+        col.addView(chooser(R.string.ls_weather_unit, LauncherPrefs.WEATHER_UNIT, 0, new String[]{"°C", "°F"}));
 
         col.addView(section(R.string.ls_apps));
         TextView appsHint = text(getString(R.string.ls_apps_hint), 12, 0x80FFFFFF, 400);
@@ -135,6 +163,10 @@ public class LauncherSettingsActivity extends Activity {
         for (App a : apps) appRows.addView(appRow(a));
 
         col.addView(section(R.string.ls_other));
+        col.addView(toggle(R.string.ls_now_playing, LauncherPrefs.NOW_PLAYING, true));
+        col.addView(toggle(R.string.ls_music_mode, LauncherPrefs.MUSIC_MODE, true));
+        col.addView(chooser(R.string.ls_lyrics_script, LauncherPrefs.LYRICS_SCRIPT, 0, new String[]{
+                getString(R.string.ls_lyrics_any), getString(R.string.ls_lyrics_roman), getString(R.string.ls_lyrics_native)}));
         View reset = row(text(getString(R.string.ls_reset), 15, 0xFFFF6961, 500), null);
         reset.setOnClickListener(v -> {
             prefs.reset();
@@ -179,6 +211,9 @@ public class LauncherSettingsActivity extends Activity {
             int d = keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? step : keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? -step : 0;
             if (d == 0) return false;
             int n = Math.max(min, Math.min(max, v[0] + d));
+            // Stepping past the default lands on it, so a default off the step grid (66dp icons) can
+            // always be reached again.
+            if ((v[0] < def && n > def) || (v[0] > def && n < def)) n = def;
             if (n != v[0]) {
                 v[0] = n;
                 prefs.putInt(key, n);
@@ -203,6 +238,9 @@ public class LauncherSettingsActivity extends Activity {
         codes.add(new int[]{Wallpapers.DAILY});
         files.add(null);
         names.add(getString(R.string.ls_wall_daily));
+        codes.add(new int[]{Wallpapers.AERIAL});
+        files.add(null);
+        names.add(getString(R.string.ls_wall_aerial));
         for (int i = 1; i <= Wallpapers.count(); i++) {
             codes.add(new int[]{i});
             files.add(null);
@@ -247,15 +285,25 @@ public class LauncherSettingsActivity extends Activity {
     }
 
     private View toggle(int labelRes, String key) {
+        return toggle(labelRes, key, true);
+    }
+
+    private View toggle(int labelRes, String key, boolean def) {
         TextView value = text("", 15, 0xFFFFFFFF, 500);
         View row = row(text(getString(labelRes), 15, 0xE6FFFFFF, 400), value);
-        Runnable show = () -> value.setText(prefs.getBool(key) ? R.string.ls_on : R.string.ls_off);
+        Runnable show = () -> value.setText(prefs.getBool(key, def) ? R.string.ls_on : R.string.ls_off);
         show.run();
         row.setOnClickListener(r -> {
-            prefs.putBool(key, !prefs.getBool(key));
+            prefs.putBool(key, !prefs.getBool(key, def));
             show.run();
         });
         return row;
+    }
+
+    private TextView hint(int res) {
+        TextView t = text(getString(res), 12, 0x80FFFFFF, 400);
+        t.setPadding(dp(4), 0, 0, dp(8));
+        return t;
     }
 
     private View appRow(App a) {

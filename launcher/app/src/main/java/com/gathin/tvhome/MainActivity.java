@@ -1,6 +1,7 @@
 package com.gathin.tvhome;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
@@ -19,6 +20,9 @@ import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.usb.UsbConstants;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbManager;
 import android.media.tv.TvContract;
 import android.media.tv.TvInputInfo;
 import android.media.tv.TvInputManager;
@@ -34,6 +38,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
 import android.provider.Settings;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -90,6 +96,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private AppAdapter adapter;
     private RecyclerView grid;
     private FrameLayout root;
+    /** The glass card for what plays in the background (Home settings: Now playing card). */
+    private NowPlaying nowPlaying;
+    /** Full-screen music mode: opens after MUSIC_IDLE_MS on Home with music playing (or from the card). */
+    private MusicMode musicMode;
+    private static final long MUSIC_IDLE_MS = 25_000L;
+    private final Runnable openMusic = this::maybeOpenMusic;
+    /** Up is being held (a repeat arrived): its release opens the pills' path, not the Now playing card. */
+    private boolean upHeld;
     private GlassView glass;
     private View ambient;
     private TextView heroName;
@@ -97,11 +111,20 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private boolean heroShown;
     private TextView greeting;
     private View btnInputs;
+    private View btnUsb;
+    private TextView btnMemory;
+    private TextView btnAerial;
     private TextView btnWifi;
+    private TextView weather;
+    private boolean weatherOn, fahrenheit;
+    /** The top-bar pills, left to right. Memory leads, so the right-aligned others keep their places. */
+    private static final int[] PILLS = {R.id.btnAerial, R.id.btnMemory, R.id.btnInputs, R.id.btnUsb, R.id.btnWifi, R.id.btnSettings};
     private ViewGroup topButtons;
     private TextView shamsiDate;
     private boolean shamsi;
     private String vpnApp;
+    /** Null until the first Wi-Fi check, then tracks state so a toast fires only on an actual change. */
+    private Boolean wifiTransportUp;
     private SpringAnimation springX, springY;
     private float glassTargetX, glassTargetY;
     // How far the grid has scrolled the glass. springY works without it, in grid content space, so a
@@ -211,11 +234,31 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             reloadApps(false);
         }
     };
+    private final IntentFilter usbFilter = new IntentFilter();
+    /** Shows a toast and refreshes the USB pill whenever a drive, controller, keyboard, etc. is plugged or unplugged. */
+    private final BroadcastReceiver usbReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            UsbDevice device = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
+            // Skip the TV's own internal Wi-Fi/Bluetooth chip, which some boards expose as a permanent
+            // USB device: a human never "connects" that, so it should not toast or raise the pill.
+            if (device != null && !isRelevantUsbDevice(device)) return;
+            String name = device != null && device.getProductName() != null && !device.getProductName().trim().isEmpty()
+                    ? device.getProductName().trim() : getString(R.string.usb_device);
+            boolean attached = UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(intent.getAction());
+            Toast.makeText(MainActivity.this,
+                    getString(attached ? R.string.usb_connected : R.string.usb_disconnected, name),
+                    Toast.LENGTH_SHORT).show();
+            updateUsbButton();
+        }
+    };
     private final Runnable minuteTick = new Runnable() {
         @Override
         public void run() {
             updateGreeting();
             updateWifiLabel();
+            updateMemoryLabel();
+            refreshWeather();
             // Daily wallpaper: past midnight, rebuild Home with the next one.
             if (wallpaperDay >= 0 && Wallpapers.today() != wallpaperDay) {
                 applyWallpaper(LauncherPrefs.get(MainActivity.this), true);   // past midnight: crossfade to the next
@@ -240,6 +283,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         AppAdapter.DOCK_DP = prefs.iconDp();
         AppAdapter.DOCK_GAP_DP = prefs.gapDp();
         AppAdapter.DOCK_VISIBLE = prefs.visible();
+        AppAdapter.CAPSULE = prefs.getInt(LauncherPrefs.DOCK_STYLE, 0) == 1;
+        dockNameOn = prefs.getBool(LauncherPrefs.DOCK_NAME, false);
+        autoHide = prefs.getBool(LauncherPrefs.DOCK_AUTOHIDE, false);
         dockBottomDp = prefs.bottomDp();
         applyClockPrefs(prefs);
         addBottomShade(prefs);
@@ -252,6 +298,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         sourcePanelAction = cfg.sourcePanelAction;
 
         root = findViewById(R.id.root);
+        nowPlaying = new NowPlaying(this, root, () -> focusTile(lastFocused));
+        musicMode = new MusicMode(this, root, nowPlaying);
+        nowPlaying.setMusicMode(musicMode);
         root.setBackgroundColor(cfg.backgroundColor);
         backgroundColor = cfg.backgroundColor;
         themeWallpaper = cfg.wallpaper;
@@ -307,7 +356,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // Place the dock so the bottom of its band sits dockBottomDp above the screen edge: the icon
             // starts below the item's top padding (8dp) and the decoration's top offset (6dp), and the band
             // reaches PAD_DP below the icon. The item's unused name area just hangs off the bottom.
-            int iconTopInItem = (int) ((6 + 8) * density);
+            int iconTopInItem = (int) ((6 + 8 + AppAdapter.DOCK_HEADROOM_DP) * density);
             int want = Math.max(0, h - (int) ((dockBottomDp + DockDecoration.PAD_DP) * density)
                     - AppAdapter.dockTilePx(density) - iconTopInItem);
             if (grid.getPaddingTop() != want) {
@@ -387,8 +436,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
 
         btnInputs = findViewById(R.id.btnInputs);
+        btnUsb = findViewById(R.id.btnUsb);
+        btnMemory = findViewById(R.id.btnMemory);
         View btnSettings = findViewById(R.id.btnSettings);
         btnInputs.setOnClickListener(v -> showInputs());
+        btnUsb.setOnClickListener(v -> openUsbDevice());
+        btnMemory.setOnClickListener(v -> showMemory());
+        btnAerial = findViewById(R.id.btnAerial);
+        btnAerial.setOnClickListener(v -> {
+            if (aerial != null) aerial.next();
+        });
+        btnAerial.setVisibility(aerial != null ? View.VISIBLE : View.GONE);
         btnWifi.setOnClickListener(v -> openNetworkPill());
         btnWifi.setOnLongClickListener(v -> {
             open(systemIntent(Settings.ACTION_WIFI_SETTINGS));
@@ -412,13 +470,19 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 return true;
             }
             if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                // The left end is Inputs, or Wi-Fi on a box without inputs.
-                return v.getId() == R.id.btnInputs
-                        || (v.getId() == R.id.btnWifi && btnInputs.getVisibility() != View.VISIBLE);
+                // The left end is the first pill shown: Inputs and USB hide when there is nothing to list.
+                for (int id : PILLS) {
+                    View pill = findViewById(id);
+                    if (pill.getVisibility() == View.VISIBLE) return pill == v;
+                }
+                return false;
             }
             return keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && v.getId() == R.id.btnSettings;
         };
         btnInputs.setOnKeyListener(pillKeys);
+        btnUsb.setOnKeyListener(pillKeys);
+        btnMemory.setOnKeyListener(pillKeys);
+        btnAerial.setOnKeyListener(pillKeys);
         btnWifi.setOnKeyListener(pillKeys);
         btnSettings.setOnKeyListener(pillKeys);
 
@@ -428,7 +492,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             TransitionManager.beginDelayedTransition(topButtons, new ChangeBounds().setDuration(160));
             applyPillLabel((TextView) v);
         };
-        for (TextView pill : new TextView[]{(TextView) btnInputs, btnWifi, (TextView) btnSettings}) {
+        for (TextView pill : new TextView[]{btnAerial, (TextView) btnInputs, (TextView) btnUsb, btnMemory, btnWifi, (TextView) btnSettings}) {
             if (pill.getTag() == null) pill.setTag(pill.getText());
             applyPillLabel(pill);
             pill.setOnFocusChangeListener(pillFocus);
@@ -446,6 +510,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         packageFilter.addAction(Intent.ACTION_PACKAGE_REMOVED);
         packageFilter.addAction(Intent.ACTION_PACKAGE_CHANGED);
         packageFilter.addDataScheme("package");
+        usbFilter.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);
+        usbFilter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
 
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
@@ -499,23 +565,41 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private void applyWallpaper(LauncherPrefs prefs, boolean fade) {
         int wallpaper = prefs.getInt(LauncherPrefs.WALLPAPER, themeWallpaper != null ? Wallpapers.CUSTOM : Wallpapers.NONE);
         View wall = null;
+        File photo = null;
+        android.graphics.Bitmap look = null;   // what the big glass clock is frosted from
         wallpaperDay = -1;
         if (wallpaper == Wallpapers.CUSTOM && themeWallpaper != null) {
-            wall = loadWallpaper(themeWallpaper);
+            wall = loadWallpaper(photo = themeWallpaper);
         } else if (wallpaper == Wallpapers.DAILY) {
             wallpaperDay = Wallpapers.today();
             File today = Wallpapers.dailyFile(this);
-            if (today != null) wall = loadWallpaper(today);
+            if (today != null) wall = loadWallpaper(photo = today);
             else wallpaper = Wallpapers.dailyPreset();   // no photos: today's built-in one, drawn below
         }
+        if (aerial != null) aerial.release();
+        aerial = null;
+        if (wallpaper == Wallpapers.AERIAL) {
+            // Aerial: the videos stream over today's photo (or today's built-in), which shows offline.
+            File today = Wallpapers.dailyFile(this);
+            View fallback = today != null ? loadWallpaper(today) : null;
+            if (fallback == null) {
+                android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                android.graphics.Bitmap bmp = Wallpapers.render(Wallpapers.dailyPreset(), dm.widthPixels, dm.heightPixels);
+                if (bmp != null) fallback = wallpaperView(bmp);
+            }
+            wall = aerial = new AerialWallpaper(this, fallback, prefs);
+            if (homeResumed) aerial.resume();
+        }
+        if (btnAerial != null) btnAerial.setVisibility(aerial != null ? View.VISIBLE : View.GONE);
         if (wall == null && wallpaper == Wallpapers.FILE) {
             File dir = getExternalFilesDir(Wallpapers.FOLDER);
             String name = prefs.getString(LauncherPrefs.WALL_FILE);
-            if (dir != null && !name.isEmpty()) wall = loadWallpaper(new File(dir, name));
+            if (dir != null && !name.isEmpty()) wall = loadWallpaper(photo = new File(dir, name));
         } else if (wall == null && wallpaper != Wallpapers.NONE) {
             android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
             android.graphics.Bitmap bmp = Wallpapers.render(wallpaper, dm.widthPixels, dm.heightPixels);
             if (bmp != null) wall = wallpaperView(bmp);
+            look = bmp;
         }
         FrameLayout layer = new FrameLayout(this);
         FrameLayout.LayoutParams fill = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -531,6 +615,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         } else {
             layer.setBackgroundColor(backgroundColor);   // none: fade back to the plain colour
         }
+        if (aerial != null) {
+            look = aerial.lastFrame();
+            // The big glass clock's frost follows the aerial video: each kept frame, a new fill.
+            aerial.setFrameListener(frame -> {
+                if (depth == null && LauncherPrefs.get(this).getInt(LauncherPrefs.CLOCK_STYLE, 0) == 1) frostFrom(frame);
+            });
+        } else if (photo != null && wall != null) {
+            look = decodeLayer(photo, 16, android.graphics.Bitmap.Config.RGB_565);
+        }
+        applyDepth(wall != null ? photo : null, prefs, look);
         // The new layer goes just above the old wallpaper and under everything else.
         View old = wallpaperLayer;
         root.addView(layer, old != null ? root.indexOfChild(old) + 1 : 0, new FrameLayout.LayoutParams(fill));
@@ -543,6 +637,272 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         layer.animate().alpha(1f).setDuration(reducedMotion ? 250 : 700)
                 .setInterpolator(new android.view.animation.DecelerateInterpolator())
                 .withEndAction(() -> root.removeView(old)).start();
+    }
+
+    // ---- depth wallpapers ------------------------------------------------------------------------
+
+    /**
+     * A depth wallpaper (couch-tv's scenes, github.com/Seagey/couch-tv, MIT): when the photo has a
+     * cut-out beside it, the scenery is drawn over the clock, the digits are filled with the photo's
+     * frosted copy, and the clock moves so the skyline crosses its lower third. Any other wallpaper
+     * puts the clock back where Home settings has it.
+     */
+    private void applyDepth(File photo, LauncherPrefs prefs, android.graphics.Bitmap look) {
+        GlassClock clock = findViewById(R.id.clock);
+        View block = findViewById(R.id.leftBlock);
+        if (depth != null) root.removeView(depth);
+        depth = null;
+        clock.setPhotoFill(null);
+        clock.setDarkGlass(false);
+        clock.setLightGlass(false);
+        ((GlassClock) findViewById(R.id.date)).setDarkGlass(false);
+        weather.setTextColor(0xEBFFFFFF);
+        block.setTranslationY(0f);
+        block.setTranslationX(0f);
+        File fgFile = Wallpapers.layer(photo, Wallpapers.FG);
+        android.graphics.Bitmap fg = fgFile == null ? null
+                : decodeLayer(fgFile, 1, android.graphics.Bitmap.Config.ARGB_8888);
+        // Home settings' Clock style, Big glass: the depth wallpapers' clock on any wallpaper, shown whole.
+        boolean big = prefs.getInt(LauncherPrefs.CLOCK_STYLE, 0) == 1;
+        sceneClock(clock, fg != null || big, prefs);
+        if (fg == null) {
+            if (big) frostFrom(look);
+            return;
+        }
+        // The header moves down behind the skyline, past its own box: let it draw there.
+        ((ViewGroup) block.getParent()).setClipChildren(false);
+        ((ViewGroup) block.getParent().getParent()).setClipChildren(false);
+        File glassFile = Wallpapers.layer(photo, Wallpapers.GLASS);
+        // The frosted copy is a blur anyway: a quarter of the size looks the same and costs 1/16.
+        android.graphics.Bitmap glass = glassFile == null ? null
+                : decodeLayer(glassFile, 4, android.graphics.Bitmap.Config.RGB_565);
+        glassFill(glass);
+        depth = new DepthLayer(this, fg, prefs.getInt(LauncherPrefs.WALL_DIM, LauncherPrefs.DEF_WALL_DIM));
+        depth.cover(clock);
+        View column = (View) block.getParent().getParent();
+        root.addView(depth, root.indexOfChild(column) + 1, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (!depthFollowing) {
+            // Re-place whenever the clock or the screen is laid out again (a wider time, a size change).
+            depthFollowing = true;
+            View.OnLayoutChangeListener follow = (v, l, t, r, b, ol, ot, or, ob) -> {
+                if (depth == null) return;
+                placeDepthClock();
+                depth.invalidate();
+            };
+            clock.addOnLayoutChangeListener(follow);
+            root.addOnLayoutChangeListener(follow);
+        }
+        depth.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placeDepthClock());
+    }
+
+    /**
+     * Fills the big clock's digits with this frosted copy of what is behind them, and picks the glass
+     * for the sky's tone: pale and colourless (fog, overcast) dark glass, mid-dark (dusk, purple) lighter
+     * glass. Null: plain white glass.
+     */
+    private void glassFill(android.graphics.Bitmap glass) {
+        GlassClock clock = findViewById(R.id.clock);
+        clock.setPhotoFill(glass);
+        float[] tone = glass == null ? null : skyTone(glass);
+        boolean pale = tone != null && tone[0] > 0.62f && tone[1] < 0.2f;
+        clock.setDarkGlass(pale);
+        clock.setLightGlass(tone != null && !pale && tone[0] < 0.62f);
+        ((GlassClock) findViewById(R.id.date)).setDarkGlass(pale);   // the date and weather go dark with it
+        weather.setTextColor(pale ? 0xE0303030 : 0xEBFFFFFF);
+    }
+
+    /**
+     * The big glass clock without a depth wallpaper's ready-made frosted copy: make one, as couch-tv's
+     * make-scene.py does (blurred, 1.3 times brighter, 1.25 times the colour). A copy at 1/16 of the
+     * screen, stretched back over it, is the blur.
+     */
+    private void frostFrom(android.graphics.Bitmap look) {
+        if (look == null) {
+            glassFill(null);
+            return;
+        }
+        int w = Math.max(1, getResources().getDisplayMetrics().widthPixels / 16);
+        int h = Math.max(1, getResources().getDisplayMetrics().heightPixels / 16);
+        android.graphics.Bitmap small = android.graphics.Bitmap.createScaledBitmap(look, w, h, true);
+        android.graphics.Bitmap frost = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.ColorMatrix m = new android.graphics.ColorMatrix();
+        m.setSaturation(1.25f);
+        android.graphics.ColorMatrix b = new android.graphics.ColorMatrix();
+        b.setScale(1.3f, 1.3f, 1.3f, 1f);
+        m.postConcat(b);
+        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
+        p.setColorFilter(new android.graphics.ColorMatrixColorFilter(m));
+        new android.graphics.Canvas(frost).drawBitmap(small, 0, 0, p);
+        glassFill(frost);
+    }
+
+    /**
+     * couch-tv's scene clock on a depth wallpaper: Antonio at weight 300, 37% of the screen's height
+     * (their 25rem on a 1080p page), letter spacing -0.02em, pulled up under the date by the font's
+     * empty space above the digits. Off, the clock goes back to Home settings' size and thickness.
+     */
+    private void sceneClock(GlassClock clock, boolean on, LauncherPrefs prefs) {
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) clock.getLayoutParams();
+        if (on) {
+            clock.setTypeface(getResources().getFont(R.font.antonio));
+            clock.setFontVariationSettings("'wght' 300");
+            clock.setLetterSpacing(-0.02f);
+            clock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 0.37f * getResources().getDisplayMetrics().heightPixels);
+            Paint.FontMetrics fm = clock.getPaint().getFontMetrics();
+            Rect ink = new Rect();
+            clock.getPaint().getTextBounds("0123456789", 0, 10, ink);
+            lp.topMargin = Math.round(fm.ascent - ink.top + 10 * density);   // ascent and ink.top are negative
+        } else {
+            int size = prefs.clockSp();
+            clock.setTypeface(getResources().getFont(R.font.outfit));
+            clock.setFontVariationSettings("'wght' " + prefs.clockWeight());
+            clock.setLetterSpacing(-0.03f);
+            clock.setTextSize(size);
+            lp.topMargin = prefs.showDate() || weatherOn ? Math.round(-0.18f * size * density) : 0;
+        }
+        clock.setLayoutParams(lp);
+        clock.setScene(on);
+        styleDate(on, prefs);
+    }
+
+    /**
+     * The date and weather line: crisp white capitals, spaced wide, like a lock screen. Over the big glass
+     * clock they take its Antonio, sized with the clock; over the classic clock, Outfit. Home settings'
+     * Date size still scales both (20 is the default).
+     */
+    private void styleDate(boolean big, LauncherPrefs prefs) {
+        TextView date = findViewById(R.id.date);
+        float scale = prefs.dateSp() / (float) LauncherPrefs.DEF_DATE_SP;
+        android.graphics.Typeface face = getResources().getFont(big ? R.font.antonio : R.font.outfit);
+        float px = big ? 0.026f * getResources().getDisplayMetrics().heightPixels * scale   // 28px at 1080p
+                : 15.5f * scale * getResources().getDisplayMetrics().scaledDensity;
+        for (TextView t : new TextView[]{date, weather}) {
+            t.setTypeface(face);
+            t.setFontVariationSettings(big ? "'wght' 400" : "'wght' 500");
+            t.setAllCaps(true);
+            t.setLetterSpacing(big ? 0.16f : 0.12f);
+            t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px);
+        }
+        weather.setShadowLayer(3 * density, 0, density, 0x66000000);
+    }
+
+    private DepthLayer depth;
+    private boolean depthFollowing;
+    /** Home settings: the focused app's name over the dock, and the dock fading away when idle. */
+    private boolean dockNameOn, autoHide, dockHidden, swallowUp;
+    private TextView dockName;
+    private View bottomShade;
+    private static final long IDLE_HIDE_MS = 15_000L;
+    private final Runnable hideDock = this::hideDock;
+    /** The Aerial wallpaper while it is the one chosen; it plays only while Home is resumed. */
+    private AerialWallpaper aerial;
+    private boolean homeResumed;
+    private final int[] depthAt = new int[2], depthHere = new int[2];
+
+    /**
+     * couch-tv's rule: the scenery covers only the lower third of the digits, so the time stays easy to
+     * read. Moves the header (date, weather and clock together), kept on screen and clear of the dock.
+     */
+    private void placeDepthClock() {
+        GlassClock clock = findViewById(R.id.clock);
+        View block = findViewById(R.id.leftBlock);
+        if (depth == null || grid == null || clock.getWidth() == 0 || depth.getWidth() == 0
+                || clock.getVisibility() != View.VISIBLE) return;
+        float now = block.getTranslationY(), nowX = block.getTranslationX();
+        clock.getLocationInWindow(depthAt);
+        depth.getLocationInWindow(depthHere);
+        float left = depthAt[0] - depthHere[0] - nowX, top = depthAt[1] - depthHere[1] - now;
+        Rect ink = new Rect();
+        clock.getPaint().getTextBounds("0123456789", 0, 10, ink);
+        float digitTop = top + clock.getBaseline() + ink.top, digitH = -ink.top;
+        // How far the digits can go: not above the screen's top edge, and (couch-tv's limit) ending in the
+        // top 62% of the screen, and at least 24dp above the dock.
+        block.getLocationInWindow(depthAt);
+        float blockTop = depthAt[1] - depthHere[1] - now;
+        grid.getLocationInWindow(depthAt);
+        float dockTop = depthAt[1] - depthHere[1] + grid.getPaddingTop();
+        float highest = digitTop + 8 * density - blockTop;
+        float lowest = Math.min(0.62f * depth.getHeight(), dockTop - 24 * density) - digitH;
+        // Where: the centre when no digit's upper two-thirds is mostly hidden there (a peak behind the colon
+        // or a gate's beams are fine, a head over a digit is not), else the side (couch-tv picks a side
+        // too) that hides the least.
+        float cw = clock.getWidth(), edge = 48 * density;
+        CharSequence time = clock.getText();
+        float[] bands = new float[time.length() * 2];
+        int nb = 0;
+        float at = 0f;
+        for (int c = 0; c < time.length(); c++) {
+            float cwid = clock.getPaint().measureText(time, c, c + 1);
+            if (Character.isDigit(time.charAt(c))) {
+                bands[nb++] = at;
+                bands[nb++] = at + cwid;
+            }
+            at += cwid;
+        }
+        bands = java.util.Arrays.copyOf(bands, nb);
+        float[] xs = {left, edge, depth.getWidth() - edge - cw};
+        float bestX = left, want = -1, bestScore = Float.MAX_VALUE;
+        for (int i = 0; i < xs.length; i++) {
+            float s = depth.skylineY(xs[i], xs[i] + cw, 0.5f);
+            if (s < 0) continue;
+            // The skyline crosses the lower third of the digits (couch-tv: 0.66 of the way down).
+            float top_ = Math.max(highest, Math.min(lowest, s - 0.66f * digitH));
+            float[] placed = bands.clone();
+            for (int k = 0; k < placed.length; k++) placed[k] += xs[i];
+            // The lower third is meant to be behind the skyline; the upper two-thirds must stay readable.
+            float cover = depth.worstCover(placed, top_, top_ + 0.66f * digitH);
+            boolean ok = cover <= 0.45f;
+            // A readable centre wins; then the readable side with the least hidden; then the least hidden.
+            float score = (ok ? 0 : 10) + (i == 0 && ok ? -5 : 0) + cover;
+            if (score < bestScore) {
+                bestScore = score;
+                bestX = xs[i];
+                want = top_;
+            }
+        }
+        if (want < 0) return;
+        float shiftX = bestX - left;
+        float shift = want - digitTop;
+        if (Math.abs(shift - now) < 1f && Math.abs(shiftX - nowX) < 1f) return;
+        block.setTranslationY(shift);
+        block.setTranslationX(shiftX);
+        clock.invalidate();   // the frosted fill follows the digits
+        depth.invalidate();
+    }
+
+    /**
+     * The sky where the clock usually sits (the middle of the upper half): its average brightness and
+     * colourfulness, each 0 to 1.
+     */
+    private static float[] skyTone(android.graphics.Bitmap b) {
+        int w = b.getWidth(), h = b.getHeight(), x0 = w / 5, x1 = w - w / 5, y1 = h / 2;
+        int[] row = new int[x1 - x0];
+        double light = 0, colour = 0;
+        int n = 0;
+        for (int y = 0; y < y1; y += 2) {
+            b.getPixels(row, 0, row.length, x0, y, row.length, 1);
+            for (int c : row) {
+                int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, bl = c & 0xFF;
+                int max = Math.max(r, Math.max(g, bl)), min = Math.min(r, Math.min(g, bl));
+                light += (0.299 * r + 0.587 * g + 0.114 * bl) / 255.0;
+                colour += max == 0 ? 0 : (max - min) / (double) max;
+                n++;
+            }
+        }
+        return n == 0 ? new float[]{0, 0} : new float[]{(float) (light / n), (float) (colour / n)};
+    }
+
+    /** A depth layer, downsampled by `sample`; null when it can't be read. */
+    private android.graphics.Bitmap decodeLayer(File file, int sample, android.graphics.Bitmap.Config config) {
+        try {
+            android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            opts.inPreferredConfig = config;
+            return android.graphics.BitmapFactory.decodeFile(file.getPath(), opts);
+        } catch (Exception | OutOfMemoryError e) {
+            return null;   // the wallpaper still shows, just without depth
+        }
     }
 
     /**
@@ -571,8 +931,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(packageReceiver, packageFilter, Context.RECEIVER_NOT_EXPORTED);
+            registerReceiver(usbReceiver, usbFilter, Context.RECEIVER_NOT_EXPORTED);
         } else {
             registerReceiver(packageReceiver, packageFilter);
+            registerReceiver(usbReceiver, usbFilter);
         }
         tilesReady = false;
         promptsPaused = false;
@@ -580,7 +942,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         updateGreeting();
         updateWifiLabel();
         updateInputsButton();
+        updateUsbButton();
+        updateMemoryLabel();
+        showWeather();
+        refreshWeather();
         handler.postDelayed(minuteTick, MINUTE_MS);
+        homeResumed = true;
+        if (aerial != null) aerial.resume();
+        nowPlaying.start();
+        scheduleMusic();
+        if (dockHidden) showDock();
+        scheduleHide();
     }
 
     /** Rebuilds the tiles (and the module cards), then puts focus back where it was. */
@@ -649,7 +1021,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     protected void onPause() {
         super.onPause();
         unregisterReceiver(packageReceiver);
+        unregisterReceiver(usbReceiver);
         handler.removeCallbacks(minuteTick);
+        homeResumed = false;
+        handler.removeCallbacks(hideDock);
+        nowPlaying.stop();
+        handler.removeCallbacks(openMusic);
+        musicMode.close();
+        if (aerial != null) aerial.pause();   // an app gets the video decoder and the connection
         // Nothing of ours stays on screen over another app; an undecided prompt simply returns next time.
         if (cardPrompt != null) cardPrompt.dismiss();
         if (openPopup != null) openPopup.dismiss();
@@ -665,6 +1044,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     protected void onDestroy() {
         super.onDestroy();
         handler.removeCallbacks(rebuildForPrefs);
+        if (aerial != null) aerial.release();
         LauncherPrefs.store(this).unregisterOnSharedPreferenceChangeListener(prefsListener);
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
@@ -709,13 +1089,18 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     /** Puts the glow exactly over the focused icon, from where it is laid out now, with no spring. */
+    /** The capsule dock lifts the focused icon; the highlight rises with it. */
+    private float glassLift() {
+        return AppAdapter.CAPSULE ? AppAdapter.LIFT_DP * density : 0f;
+    }
+
     private void pinGlassToFocus() {
         View card = getCurrentFocus();
         if (card == null || card.getId() != R.id.card || card.getWidth() == 0) return;
         Rect r = new Rect(0, 0, card.getWidth(), card.getHeight());
         root.offsetDescendantRectToMyCoords(card, r);
         float x = clampToDock(r.exactCenterX(), glass.getWidth());
-        float y = r.exactCenterY() - glass.getHeight() / 2f;
+        float y = r.exactCenterY() - glass.getHeight() / 2f - glassLift();
         if (glass.getTranslationX() == x && glass.getTranslationY() == y) return;
         springX.cancel();
         springY.cancel();
@@ -758,6 +1143,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         shade.setBackground(g);
         View column = (View) findViewById(R.id.leftBlock).getParent().getParent();
         int height = Math.round(prefs.getInt(LauncherPrefs.SHADE_HEIGHT, LauncherPrefs.DEF_SHADE_HEIGHT) * density);
+        bottomShade = shade;
         FrameLayout screen = findViewById(R.id.root);   // runs before the root field is set
         screen.addView(shade, screen.indexOfChild(column),
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height, Gravity.BOTTOM));
@@ -788,9 +1174,18 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         pills.setLayoutParams(tlp);
         clock.setVisibility(prefs.showClock() ? View.VISIBLE : View.GONE);
         date.setVisibility(prefs.showDate() ? View.VISIBLE : View.GONE);
-        // Pull the digits up under the date by the font's ascent gap (-17dp at the default 88sp).
+        // Weather beside the date, the same size; on its own when the date is off.
+        weather = findViewById(R.id.weather);
+        weatherOn = prefs.getBool(LauncherPrefs.WEATHER, false);
+        fahrenheit = prefs.getInt(LauncherPrefs.WEATHER_UNIT, 0) == 1;
+        weather.setTextSize(prefs.dateSp());
+        ViewGroup.MarginLayoutParams wlp = (ViewGroup.MarginLayoutParams) weather.getLayoutParams();
+        wlp.setMarginStart(prefs.showDate() ? Math.round(18 * density) : 0);
+        weather.setLayoutParams(wlp);
+        showWeather();
+        // Pull the digits up under the date by most of the font's empty ascent (0.18em), leaving a small gap.
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) clock.getLayoutParams();
-        lp.topMargin = prefs.showDate() ? Math.round(-17f / LauncherPrefs.DEF_CLOCK_SP * size * density) : 0;
+        lp.topMargin = prefs.showDate() || weatherOn ? Math.round(-0.18f * size * density) : 0;
         clock.setLayoutParams(lp);
     }
 
@@ -812,7 +1207,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         float w = card.getWidth() * AppAdapter.FOCUS_SCALE + 2 * pad;
         float h = card.getHeight() * AppAdapter.FOCUS_SCALE + 2 * pad;
         float x = clampToDock(r.exactCenterX(), w);
-        float y = r.exactCenterY() - h / 2f;
+        float y = r.exactCenterY() - h / 2f - glassLift();
 
         ViewGroup.LayoutParams lp = glass.getLayoutParams();
         if (lp.width != (int) w || lp.height != (int) h) {
@@ -831,7 +1226,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             springY.cancel();
             glass.setTranslationX(x);
             glass.setTranslationY(y);
-            glass.animate().alpha(1f).setDuration(reducedMotion ? 100 : 180).start();
+            // A hidden dock keeps its highlight hidden too (focus is restored behind it after a reload);
+            // showDock() fades it back in with the rest of the dock.
+            glass.animate().alpha(dockHidden ? 0f : 1f).setDuration(reducedMotion ? 100 : 180).start();
             glassShown = true;
         } else if (fast) {
             // Moving quickly (a held or rapidly pressed D-pad): no spring, or the glow trails behind and
@@ -857,12 +1254,110 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 else grid.smoothScrollBy(0, dy);
             }
             showHero(position, scroll ? r.top - dy : r.top);
+            showDockName(position, r.exactCenterX(), scroll ? r.top - dy : r.top);
         } else {
             hideHero();
             // Scroll just enough so the whole glass (not only the tile) is visible.
             Rect want = new Rect(0, -(int) pad * 2, item.getWidth(), item.getHeight() + (int) pad);
             grid.requestChildRectangleOnScreen(item, want, reducedMotion);
         }
+    }
+
+    // ---- music mode --------------------------------------------------------------------------------
+
+    private void scheduleMusic() {
+        handler.removeCallbacks(openMusic);
+        if (homeResumed && LauncherPrefs.get(this).getBool(LauncherPrefs.MUSIC_MODE, true)) {
+            handler.postDelayed(openMusic, MUSIC_IDLE_MS);
+        }
+    }
+
+    private void maybeOpenMusic() {
+        if (!homeResumed || musicMode.isOpen()) return;
+        if (nowPlaying.isPlaying() && openPopup == null && topButtons.getVisibility() != View.VISIBLE) {
+            musicMode.open();
+        } else {
+            scheduleMusic();   // nothing playing (or busy): look again later
+        }
+    }
+
+    // ---- dock name and auto-hide -----------------------------------------------------------------
+
+    /** The focused app's name, small, centred over its icon and just above the dock's band. */
+    private void showDockName(int position, float centerX, float tileTop) {
+        if (!dockNameOn) return;
+        if (dockName == null) {
+            dockName = new TextView(this);
+            dockName.setTextColor(0xF2FFFFFF);
+            dockName.setTextSize(15);
+            dockName.setTypeface(getResources().getFont(R.font.outfit));
+            dockName.setFontVariationSettings("'wght' 500");
+            dockName.setLetterSpacing(0.02f);
+            dockName.setSingleLine(true);
+            dockName.setShadowLayer(4 * density, 0, density, 0x80000000);
+            dockName.setAlpha(0f);
+            dockName.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            root.addView(dockName, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        String label = adapter.labelAt(position);
+        Runnable place = () -> {
+            dockName.setText(label);
+            dockName.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+            float w = dockName.getMeasuredWidth();
+            float x = Math.max(16 * density, Math.min(root.getWidth() - w - 16 * density, centerX - w / 2f));
+            dockName.setX(x);
+            dockName.setY(tileTop - DockDecoration.PAD_DP * density - 10 * density - dockName.getMeasuredHeight());
+        };
+        if (dockHidden) {
+            place.run();
+            return;
+        }
+        if (reducedMotion || dockName.getAlpha() < 0.01f) {
+            place.run();
+            dockName.animate().cancel();
+            dockName.animate().alpha(1f).setDuration(reducedMotion ? 80 : 200).start();
+            return;
+        }
+        dockName.animate().cancel();
+        dockName.animate().alpha(0f).setDuration(90).withEndAction(() -> {
+            place.run();
+            dockName.animate().alpha(1f).setDuration(180).start();
+        }).start();
+    }
+
+    /** Auto-hide: fade the dock out after 15 s without a key press on Home. */
+    private void scheduleHide() {
+        handler.removeCallbacks(hideDock);
+        if (autoHide && homeResumed) handler.postDelayed(hideDock, IDLE_HIDE_MS);
+    }
+
+    private void dockViews(java.util.function.Consumer<View> each) {
+        each.accept((View) grid.getParent());
+        if (bottomShade != null) each.accept(bottomShade);
+        if (dockName != null) each.accept(dockName);
+        each.accept(glass);
+    }
+
+    private void hideDock() {
+        // Not while something else is up: the top bar, a popup, or the focus off the dock.
+        View f = getCurrentFocus();
+        if (!autoHide || !homeResumed || openPopup != null || topButtons.getVisibility() == View.VISIBLE
+                || f == null || f.getId() != R.id.card) {
+            scheduleHide();
+            return;
+        }
+        dockHidden = true;
+        dockViews(v -> v.animate().alpha(0f).setDuration(reducedMotion ? 150 : 700).start());
+    }
+
+    private void showDock() {
+        dockHidden = false;
+        dockViews(v -> {
+            float to = v == glass ? (glassShown ? 1f : 0f) : 1f;
+            v.animate().alpha(to).setDuration(reducedMotion ? 80 : 250).start();
+        });
+        scheduleHide();
     }
 
     // ---- top shelf -------------------------------------------------------------------------------
@@ -943,6 +1438,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     }
 
     private void hideHero() {
+        if (dockName != null) dockName.animate().alpha(0f).setDuration(120).start();
         if (!heroShown) return;
         heroShown = false;
         heroName.animate().alpha(0f).setDuration(reducedMotion ? 100 : 160).start();
@@ -985,10 +1481,57 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
+        // Music mode takes the remote while it is open (OK, Left/Right, and anything else to close it).
+        if (musicMode != null && musicMode.isOpen() && musicMode.onKey(event)) {
+            scheduleMusic();
+            return true;
+        }
+        scheduleMusic();   // any key on Home restarts the idle countdown
+        if (autoHide) {
+            // A hidden dock: the first press only brings it back (and its key-up is swallowed too).
+            if (dockHidden && event.getAction() == KeyEvent.ACTION_DOWN && code != KeyEvent.KEYCODE_HOME) {
+                showDock();
+                swallowUp = true;
+                return true;
+            }
+            if (swallowUp && event.getAction() == KeyEvent.ACTION_UP) {
+                swallowUp = false;
+                return true;
+            }
+            scheduleHide();
+        }
+        if (aerial != null && event.getAction() == KeyEvent.ACTION_DOWN) {
+            // The Aerial wallpaper's next video from the remote: a media Next / fast-forward key, or
+            // holding Down on the dock (Down does nothing else there; holding Up opens the pills).
+            boolean media = code == KeyEvent.KEYCODE_MEDIA_NEXT || code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD;
+            View f = getCurrentFocus();
+            boolean holdDown = code == KeyEvent.KEYCODE_DPAD_DOWN && event.getRepeatCount() == 1
+                    && f != null && f.getId() == R.id.card;
+            if (media || holdDown) {
+                if (event.getRepeatCount() <= 1) aerial.next();
+                return true;
+            }
+        }
         if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
             // A held Left/Right repeats every ~50 ms, faster than a smooth scroll: focus would run ahead onto
             // icons still outside the dock (laid out for the scroll, but clipped), with the glow following.
             holdingDpad = event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() > 0;
+        }
+        // A short press of Up on the dock (released before it repeats) moves onto the Now playing card.
+        if (code == KeyEvent.KEYCODE_DPAD_UP) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                upHeld = event.getRepeatCount() > 0;
+            } else if (event.getAction() == KeyEvent.ACTION_UP && !upHeld
+                    && topButtons.getVisibility() != View.VISIBLE && nowPlaying.canFocus()) {
+                View f = getCurrentFocus();
+                RecyclerView.ViewHolder vh = f != null && f.getId() == R.id.card ? grid.findContainingViewHolder(f) : null;
+                int pos = vh != null ? vh.getBindingAdapterPosition() : RecyclerView.NO_POSITION;
+                if (pos != RecyclerView.NO_POSITION && pos < COLUMNS) {
+                    hideGlass();
+                    nowPlaying.focus();
+                    return true;
+                }
+            }
         }
         if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP && event.getAction() == KeyEvent.ACTION_DOWN
                 && event.getRepeatCount() > 0 && topButtons.getVisibility() != View.VISIBLE) {
@@ -1030,9 +1573,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         View best = null;
         float bestDist = Float.MAX_VALUE;
-        for (int id : new int[]{R.id.btnInputs, R.id.btnWifi, R.id.btnSettings}) {
+        for (int id : PILLS) {
             View pill = findViewById(id);
-            if (pill.getVisibility() != View.VISIBLE) continue;
+            // Memory is one step Left of the rest; Up lands where it did before it was added.
+            if (id == R.id.btnMemory || id == R.id.btnAerial || pill.getVisibility() != View.VISIBLE) continue;
             pill.getLocationOnScreen(at);
             float d = Math.abs(at[0] + pill.getWidth() / 2f - x);
             if (d < bestDist) {
@@ -1107,6 +1651,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) ethernet = true;
                 if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) wifi = true;
             }
+            // Toast only on an actual Wi-Fi transition, never on the first check (app start/resume) or on
+            // every minuteTick refresh while the state hasn't changed.
+            if (wifiTransportUp == null) {
+                wifiTransportUp = wifi;
+            } else if (wifiTransportUp != wifi) {
+                wifiTransportUp = wifi;
+                Toast.makeText(this, wifi ? R.string.wifi_connected : R.string.wifi_disconnected, Toast.LENGTH_SHORT)
+                        .show();
+            }
             if (!online) {
                 text = getString(R.string.offline);
                 vpn = false;
@@ -1165,6 +1718,94 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         open(i != null ? i : systemIntent(Settings.ACTION_WIFI_SETTINGS));
     }
 
+    // ---- memory and weather ----------------------------------------------------------------------
+
+    private long availRam() {
+        ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+        getSystemService(ActivityManager.class).getMemoryInfo(mi);
+        return mi.availMem;
+    }
+
+    private String size(long bytes) {
+        return android.text.format.Formatter.formatShortFileSize(this, bytes);
+    }
+
+    /** The Memory pill reads "1.1 GB free" when focused. */
+    private void updateMemoryLabel() {
+        btnMemory.setTag(getString(R.string.memory_free, size(availRam())));
+        applyPillLabel(btnMemory);
+    }
+
+    /** Dropdown under the Memory pill: RAM and storage left, and a button that ends cached background apps. */
+    private void showMemory() {
+        View panel = getLayoutInflater().inflate(R.layout.popup_inputs, root, false);
+        LinearLayout rows = panel.findViewById(R.id.rows);
+        int width = Math.max(btnMemory.getWidth(), (int) (240 * density));
+        final PopupWindow popup = glassPopup(panel, width);
+
+        ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+        getSystemService(ActivityManager.class).getMemoryInfo(mi);
+        addInfoRow(rows, R.drawable.ic_memory, getString(R.string.memory_ram),
+                getString(R.string.memory_of, size(mi.availMem), size(mi.totalMem)));
+        android.os.StatFs fs = new android.os.StatFs(android.os.Environment.getDataDirectory().getPath());
+        addInfoRow(rows, R.drawable.ic_storage, getString(R.string.memory_storage),
+                getString(R.string.memory_of, size(fs.getAvailableBytes()), size(fs.getTotalBytes())));
+        addSeparator(rows);
+        addInputRow(rows, popup, R.drawable.ic_memory, getString(R.string.memory_clean), -1, this::freeMemory);
+
+        panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        popup.setWidth(Math.max(width, panel.getMeasuredWidth()));
+        dropIn(popup, panel, btnMemory, Gravity.START);
+        rows.getChildAt(rows.getChildCount() - 1).requestFocus();
+    }
+
+    /** A row that only shows a value: not focusable, so the D-pad goes straight to the action below. */
+    private void addInfoRow(LinearLayout rows, int iconRes, String title, String value) {
+        View row = getLayoutInflater().inflate(R.layout.item_input, rows, false);
+        ((ImageView) row.findViewById(R.id.icon)).setImageResource(iconRes);
+        ((TextView) row.findViewById(R.id.title)).setText(title);
+        ((TextView) row.findViewById(R.id.status)).setText(value);
+        row.findViewById(R.id.dot).setVisibility(View.GONE);
+        row.setFocusable(false);
+        row.setClickable(false);
+        rows.addView(row);
+    }
+
+    /**
+     * Asks Android to end every app's cached background processes, as the TV's own cleaner does. Only
+     * idle ones go: whatever is on screen, playing or bound as a service (keyboard, accessibility, Key
+     * Mapper) keeps running. The apps simply cold-start next time.
+     */
+    private void freeMemory() {
+        ActivityManager am = getSystemService(ActivityManager.class);
+        long before = availRam();
+        new Thread(() -> {
+            for (ApplicationInfo ai : getPackageManager().getInstalledApplications(0)) {
+                if (ai.packageName.equals(getPackageName()) || (ai.flags & ApplicationInfo.FLAG_PERSISTENT) != 0) continue;
+                am.killBackgroundProcesses(ai.packageName);
+            }
+            // Give the processes a moment to exit before measuring.
+            handler.postDelayed(() -> {
+                long now = availRam(), freed = now - before;
+                Toast.makeText(this, freed > 32L << 20
+                        ? getString(R.string.memory_cleaned, size(freed), size(now))
+                        : getString(R.string.memory_clean_none, size(now)), Toast.LENGTH_LONG).show();
+                updateMemoryLabel();
+            }, 800);
+        }).start();
+    }
+
+    private void showWeather() {
+        String label = weatherOn ? Weather.label(this, fahrenheit) : null;
+        weather.setText(label);
+        weather.setVisibility(label != null ? View.VISIBLE : View.GONE);
+    }
+
+    /** Fetches a new reading when the last one is over an hour old (checked every minute while Home is up). */
+    private void refreshWeather() {
+        if (weatherOn) Weather.refreshIfStale(this, this::showWeather);
+    }
+
 
     /**
      * China-market MIUI TV firmware answers no standard Settings intents at all; open Xiaomi's own
@@ -1193,6 +1834,70 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         }
         btnInputs.setVisibility(any ? View.VISIBLE : View.GONE);
+    }
+
+    /** Shows the USB pill only while at least one user-pluggable USB device is attached. */
+    private void updateUsbButton() {
+        UsbManager um = (UsbManager) getSystemService(Context.USB_SERVICE);
+        boolean any = false;
+        if (um != null) {
+            for (UsbDevice d : um.getDeviceList().values()) {
+                if (isRelevantUsbDevice(d)) {
+                    any = true;
+                    break;
+                }
+            }
+        }
+        btnUsb.setVisibility(any ? View.VISIBLE : View.GONE);
+    }
+
+    /** False for the wireless-controller/misc device classes some boards use for their own built-in
+     *  Wi-Fi/Bluetooth chip over an internal USB bus: that is never something a person "connects", so it
+     *  should not drive the pill or a toast, unlike an actual drive, keyboard, controller, etc. */
+    private static boolean isRelevantUsbDevice(UsbDevice d) {
+        int c = d.getDeviceClass();
+        return c != UsbConstants.USB_CLASS_WIRELESS_CONTROLLER && c != UsbConstants.USB_CLASS_MISC;
+    }
+
+    /** Xiaomi/MIUI TV's own media browser, same family as the Xiaomi settings fallback in systemIntent():
+     *  on a box that has it, this is the actual native "Devices" screen listing USB drives (confirmed on
+     *  device: this action alone, from a cold start, opens it straight to the Devices tab -- no extra
+     *  needed). CLEAR_TASK matters here just like for Settings: without it, a copy of this app already
+     *  left open on another tab (Videos, Images...) would resume on that tab instead. */
+    private static final String MITV_MEDIA_EXPLORER_PKG = "com.xiaomi.mitv.mediaexplorer";
+    private static final String MITV_BROWSE_DEVICES_ACTION = "duokan.mediaexplorer.intent.action.BROWSE_WITH_PATH";
+
+    /**
+     * The USB pill opens the TV's own device/storage screen, never a third-party app:
+     * 1. Xiaomi/MIUI TV's own media browser's Devices tab, where this box has one.
+     * 2. Otherwise, Android's own per-volume access UI (StorageVolume.createAccessIntent), for the first
+     *    removable drive that is actually mounted -- on a box with a document-picker component this is the
+     *    same native screen Android's own "new USB device" prompt would have offered.
+     * 3. Otherwise, Settings, opened fresh at its root (FLAG_ACTIVITY_CLEAR_TASK) rather than wherever
+     *    Settings was last left: Device Preferences > Storage from there on stock Android TV. No public,
+     *    app-triggerable deep link reaches that screen (or the system's own new-device dialog) directly.
+     */
+    private void openUsbDevice() {
+        Intent mitv = new Intent(MITV_BROWSE_DEVICES_ACTION).setPackage(MITV_MEDIA_EXPLORER_PKG)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        if (mitv.resolveActivity(getPackageManager()) != null) {
+            open(mitv);
+            return;
+        }
+        StorageManager sm = (StorageManager) getSystemService(Context.STORAGE_SERVICE);
+        if (sm != null) {
+            for (StorageVolume v : sm.getStorageVolumes()) {
+                if (!v.isRemovable() || v.isPrimary()) continue;
+                Intent access = v.createAccessIntent(null);
+                if (access != null && access.resolveActivity(getPackageManager()) != null) {
+                    open(access);
+                    return;
+                }
+            }
+        }
+        Intent settings = new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        if (settings.resolveActivity(getPackageManager()) != null) open(settings);
+        else Toast.makeText(this, R.string.not_available, Toast.LENGTH_SHORT).show();
     }
 
     /** The Live TV app's launch intent: its leanback entry point, or the configured action if it has none. */

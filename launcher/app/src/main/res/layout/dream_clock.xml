@@ -32,6 +32,7 @@
                 android:fontFamily="@font/outfit"
                 android:fontVariationSettings="'wght' 200"
                 android:letterSpacing="-0.04"
+                android:fontFeatureSettings="tnum"
                 android:includeFontPadding="false" />
 
             <TextClock

@@ -1,3 +1,6 @@
 #!/bin/sh
 # local helper: run a shell command on the TV
-cd "$(dirname "$0")/.." && : "${TV_HOST:?set TV_HOST to your TV IP, e.g. TV_HOST=192.168.1.50}"; export TV_HOST; exec tools/venv/bin/python -I tools/tv.py "$@"
+cd "$(dirname "$0")/.." && : "${TV_HOST:?set TV_HOST to your TV IP, e.g. TV_HOST=192.168.1.50}"; export TV_HOST
+PY=tools/venv/bin/python; [ -x "$PY" ] || PY=tools/venv/Scripts/python.exe   # Windows (Git Bash)
+export MSYS_NO_PATHCONV=1
+exec "$PY" -I tools/tv.py "$@"

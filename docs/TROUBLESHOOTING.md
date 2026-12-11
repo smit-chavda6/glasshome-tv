@@ -55,6 +55,14 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
   `com.google.android.tungsten.setupwraith` package is what frees the slot. It is the first-run
   setup wizard, so everyday use is unaffected, but re-enable it before a factory reset - list it in
   your `debloat.txt` and `tools/restore.sh` does that for you.
+- **PatchWall opens at power-on** although Home resolves to the new launcher, seen on the Xiaomi
+  Mi TV 4A (MiTV-MOOQ1) after Xiaomi's updater pushed PatchWall 4.21.148. An update re-enables a
+  disabled app, and this firmware also re-enables `com.mitv.tvhome.atv` at every boot. The log shows
+  `MiTVDisplayInjector: currentHomeActivity: ... isPatchwall:true`: system_server starts PatchWall
+  itself, so disabling it again doesn't help. Two global settings drive that check; turn them off
+  (undo with `true` / `1`):
+  `tools/tv.py 'settings put global patchwall_enable false; settings put global set_patchwall_default 0'`.
+  PatchWall still runs in the background, but the TV boots to the launcher.
 - **The TV drops off Wi-Fi every minute right after the install**, seen on Google TV 14 (Xiaomi
   MiTV-MZTU0): the same setupwraith `.RecoveryActivity` took Home and system_server crash-looped
   on it. The install script now starts the new launcher before disabling the stock one, sets the
@@ -64,6 +72,10 @@ Things that bit us or contributors, so they don't bite you. Commands use `tools/
   android.display`, and the main log shows `setupwraith/.RecoveryActivity` being started every
   200 ms or so. If you're already in the loop:
   `tools/tv.py 'pm enable --user 0 com.google.android.apps.tv.launcherx'`.
+- **Weather never appears** after updating from a version without it, seen on Android TV 10 (Xiaomi
+  Mi TV 4A): the update adds the INTERNET permission and `dumpsys package` shows it granted, but the
+  launcher's sockets fail with `EPERM` (`adb logcat -s Weather`) until the TV restarts. Restart once;
+  a fresh install isn't affected.
 - **No on-screen keyboard** after switching launchers, seen on Xiaomi: the default input method
   pointed at a Baidu keyboard that isn't installed. Fix:
   `tools/tv.py 'ime set com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME'`

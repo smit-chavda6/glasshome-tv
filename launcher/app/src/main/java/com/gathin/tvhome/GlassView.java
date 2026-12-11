@@ -47,7 +47,11 @@ public class GlassView extends View {
         super.onSizeChanged(w, h, oldw, oldh);
         fill.setShader(new LinearGradient(0, 0, 0, h, 0x3DFFFFFF, 0x12FFFFFF, Shader.TileMode.CLAMP));
         specular.setShader(new LinearGradient(0, 0, 0, h * 0.45f, 0x66FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+        // Capsule dock: a thin white rim, brightest at the top where the glass edge catches the light.
+        rimLit = new LinearGradient(0, 0, 0, h, 0xF7FFFFFF, 0x99FFFFFF, Shader.TileMode.CLAMP);
     }
+
+    private Shader rimLit;
 
     @Override
     protected void onDraw(Canvas canvas) {
@@ -61,6 +65,17 @@ public class GlassView extends View {
             glow.setColor((0x30 / i) << 24 | 0xFFFFFF);
             float o = i * density;
             canvas.drawRoundRect(rect.left - o, rect.top - o, rect.right + o, rect.bottom + o, radius + o, radius + o, glow);
+        }
+
+        if (AppAdapter.CAPSULE) {
+            // Round icons: no wash over the icon (on a circle the top sheen read as an empty band);
+            // a ring of light around it is the highlight.
+            rim.setShader(rimLit);
+            rim.setStrokeWidth(2f * density);
+            canvas.drawRoundRect(rect, radius, radius, rim);
+            rim.setShader(null);
+            rim.setStrokeWidth(1.5f * density);
+            return;
         }
 
         canvas.drawRoundRect(rect, radius, radius, fill);

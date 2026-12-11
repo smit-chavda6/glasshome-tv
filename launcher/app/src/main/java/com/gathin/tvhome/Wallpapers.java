@@ -14,8 +14,11 @@ import android.graphics.Shader;
  */
 final class Wallpapers {
 
-    /** Stored in LauncherPrefs: 0 = none, 1..PRESETS.length = a preset, CUSTOM = the theme's picture. */
-    static final int NONE = 0, CUSTOM = 100, FILE = 200, DAILY = 300;
+    /**
+     * Stored in LauncherPrefs: 0 = none, 1..PRESETS.length = a preset, CUSTOM = the theme's picture,
+     * FILE = a picture in the wallpapers folder, DAILY = one of those a day, AERIAL = AerialWallpaper.
+     */
+    static final int NONE = 0, CUSTOM = 100, FILE = 200, DAILY = 300, AERIAL = 400;
 
     /** Today as a day number in the TV's time zone; the daily wallpaper changes when it does. */
     static long today() {
@@ -47,10 +50,37 @@ final class Wallpapers {
         for (java.io.File f : all) {
             String n = f.getName().toLowerCase(java.util.Locale.ROOT);
             if (f.isFile() && f.length() > 0 && (n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png")
-                    || n.endsWith(".webp"))) out.add(f);
+                    || n.endsWith(".webp")) && !isLayer(n)) out.add(f);
         }
         java.util.Collections.sort(out, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
         return out;
+    }
+
+    /**
+     * Depth wallpapers (the method of couch-tv's scenes, github.com/Seagey/couch-tv, MIT): beside
+     * photo.jpg, photo-fg.webp is the scenery with the sky cut out, drawn over the clock, and
+     * photo-glass.jpg the blurred, brightened copy its digits are filled with. They are layers of the
+     * photo, not wallpapers of their own, so the list leaves them out.
+     */
+    static final String FG = "-fg", GLASS = "-glass";
+
+    private static boolean isLayer(String lowerName) {
+        int dot = lowerName.lastIndexOf('.');
+        String base = dot > 0 ? lowerName.substring(0, dot) : lowerName;
+        return base.endsWith(FG) || base.endsWith(GLASS);
+    }
+
+    /** The photo's depth layer (FG or GLASS), or null when it has none. */
+    static java.io.File layer(java.io.File photo, String kind) {
+        if (photo == null) return null;
+        String n = photo.getName();
+        int dot = n.lastIndexOf('.');
+        String base = dot > 0 ? n.substring(0, dot) : n;
+        for (String ext : kind.equals(FG) ? new String[]{".webp", ".png"} : new String[]{".jpg", ".jpeg"}) {
+            java.io.File f = new java.io.File(photo.getParentFile(), base + kind + ext);
+            if (f.isFile() && f.length() > 0) return f;
+        }
+        return null;
     }
 
     /** "tahoe_day.jpg" -> "Tahoe Day". */

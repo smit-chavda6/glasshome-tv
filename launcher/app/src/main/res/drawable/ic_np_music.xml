@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- glassOS Now playing control: music mode (full screen). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp" android:height="20dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.9" android:strokeLineCap="round"
+        android:strokeLineJoin="round" android:pathData="M4.5,9V5.5A1,1 0 0 1 5.5,4.5H9 M15,4.5H18.5A1,1 0 0 1 19.5,5.5V9 M19.5,15V18.5A1,1 0 0 1 18.5,19.5H15 M9,19.5H5.5A1,1 0 0 1 4.5,18.5V15" />
+</vector>

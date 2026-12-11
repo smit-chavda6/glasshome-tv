@@ -17,3 +17,13 @@ Wikimedia Commons, used under the licences below (cropped and resized to 1920x10
 - hong_kong_night.jpg: "Hong Kong Harbour Night 2019-06-11.jpg" by Benh LIEU SONG (Flickr), CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0), https://commons.wikimedia.org/wiki/File%3AHong_Kong_Harbour_Night_2019-06-11.jpg
 - seattle_dusk.jpg: "Seattle I-5 skyline dllu.jpg" by Dllu, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0), https://commons.wikimedia.org/wiki/File%3ASeattle_I-5_skyline_dllu.jpg
 - lower_manhattan.jpg: "Lower Manhattan from Jersey City September 2020 panorama.jpg" by King of Hearts, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0), https://commons.wikimedia.org/wiki/File%3ALower_Manhattan_from_Jersey_City_September_2020_panorama.jpg
+
+Depth wallpapers (the clock sits behind the scenery), from couch-tv by Seagey
+(https://github.com/Seagey/couch-tv, `tv-home/web/backgrounds/`), MIT License, Copyright (c) 2026 Seagey.
+couch-tv made them with an AI image model from text only; they are not real places. Each comes with
+`<name>-fg.webp`, the scenery with the sky cut out, drawn over the clock, and `<name>-glass.jpg`, the
+blurred, brightened copy the clock's digits are filled with:
+- depth_mountain_lake.jpg: couch-tv scene-night
+- depth_volcano.jpg: couch-tv scene-golden
+- depth_misty_hills.jpg: couch-tv scene-fog
+- depth_jungle_dawn.jpg: couch-tv scene-dawn

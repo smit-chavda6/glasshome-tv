@@ -59,11 +59,23 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         }
         if (!any) return;
         float pad = PAD_DP * density;
-        rect.inset(-pad, -pad);
+        // The capsule is a pill: a little more room at its round ends.
+        rect.inset(-pad - (AppAdapter.CAPSULE ? 8 * density : 0), -pad);
         // A scrolled dock has icons past its ends: the band stays the width of the list.
         float half = density / 2f;
         rect.left = Math.max(rect.left, half);
         rect.right = Math.min(rect.right, parent.getWidth() - half);
+        if (AppAdapter.CAPSULE) {
+            // Liquid glass: a slightly brighter pill whose rim catches the light along the top.
+            float radius = rect.height() / 2f;
+            band.setColor(0x2EFFFFFF);
+            edge.setColor(0xFFFFFFFF);
+            edge.setShader(new android.graphics.LinearGradient(0, rect.top, 0, rect.bottom,
+                    0x8CFFFFFF, 0x1AFFFFFF, android.graphics.Shader.TileMode.CLAMP));
+            c.drawRoundRect(rect, radius, radius, band);
+            c.drawRoundRect(rect, radius, radius, edge);
+            return;
+        }
         float radius = 0.225f * AppAdapter.DOCK_DP * density + pad;
         c.drawRoundRect(rect, radius, radius, band);
         c.drawRoundRect(rect, radius, radius, edge);

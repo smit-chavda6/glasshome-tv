@@ -3,7 +3,7 @@
 **Using Claude Code?** Install the plugin instead: it runs this repo's tested scripts for you.
 
 ```
-/plugin marketplace add jmarknavarro/glassOS-tv
+/plugin marketplace add smit-chavda6/glasshome-tv
 /plugin install glassos-tv@glassos-tv
 ```
 
@@ -33,7 +33,7 @@ preferences.
 If the current directory is a glassOS-tv checkout (it has `launcher/build-and-install.sh` and
 `tools/tv.py`), use it: follow its README, `docs/TROUBLESHOOTING.md` and the matching `examples/`
 folder, and use its scripts rather than writing your own. Otherwise, clone
-https://github.com/jmarknavarro/glassOS-tv and use that. Install glassOS-tv from `launcher/` only:
+https://github.com/smit-chavda6/glasshome-tv and use that. Install glassOS-tv from `launcher/` only:
 don't write a launcher of your own, and don't install a different third-party launcher. If the build or
 install fails, fix the cause or tell me; don't replace it with something else.
 

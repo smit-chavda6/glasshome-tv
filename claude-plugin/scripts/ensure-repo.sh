@@ -2,7 +2,7 @@
 # Find a glassOS-tv checkout (the current directory, $GLASSOS_TV_DIR, or ~/glassOS-tv), clone it if
 # there is none, and set up the ADB client venv. Prints the checkout's absolute path on the last line.
 set -euo pipefail
-REPO_URL="${GLASSOS_TV_REPO:-https://github.com/jmarknavarro/glassOS-tv.git}"
+REPO_URL="${GLASSOS_TV_REPO:-https://github.com/smit-chavda6/glasshome-tv.git}"
 is_checkout() { [ -f "$1/launcher/build-and-install.sh" ] && [ -f "$1/tools/tv.py" ]; }
 
 DIR=""

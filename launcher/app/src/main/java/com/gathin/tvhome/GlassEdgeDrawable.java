@@ -59,12 +59,16 @@ class GlassEdgeDrawable extends Drawable {
     @Override
     public void draw(@NonNull Canvas c) {
         Rect b = getBounds();
-        float radius = 0.225f * b.width();
+        boolean round = AppAdapter.CAPSULE && b.width() == b.height();
+        float radius = (round ? 0.5f : 0.225f) * b.width();
         rect.set(b);
-        c.drawRoundRect(rect, radius, radius, sheen);
+        // Round icons: only the rim. On a circle the sheen and the dark inner line read as an empty grey
+        // band across the top of the icon, under the bright top of the rim.
+        if (!round) c.drawRoundRect(rect, radius, radius, sheen);
         float half = rim.getStrokeWidth() / 2f;
         rect.inset(half, half);
         c.drawRoundRect(rect, radius - half, radius - half, rim);
+        if (round) return;
         float in = rim.getStrokeWidth() + inner.getStrokeWidth() / 2f;
         rect.set(b);
         rect.inset(in, in);

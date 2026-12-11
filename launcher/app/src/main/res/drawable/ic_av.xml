@@ -1,7 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- glassOS line icon: 24-unit grid, 1.8 rounded stroke; tinted where it is used. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="20dp" android:height="20dp"
     android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M1.7999999999999998,12A3.2,3.2 0 1 1 8.2,12A3.2,3.2 0 1 1 1.7999999999999998,12Z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M8.8,12A3.2,3.2 0 1 1 15.2,12A3.2,3.2 0 1 1 8.8,12Z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M15.8,12A3.2,3.2 0 1 1 22.2,12A3.2,3.2 0 1 1 15.8,12Z" />
     <path android:fillColor="#FFFFFFFF"
-        android:pathData="M5,2c0,-0.55 -0.45,-1 -1,-1S3,1.45 3,2v4H1v6c0,1.3 0.84,2.4 2,2.82V23h2v-8.18C6.16,14.4 7,13.3 7,12V6H5V2zM13,2c0,-0.55 -0.45,-1 -1,-1s-1,0.45 -1,1v4H9v6c0,1.3 0.84,2.4 2,2.82V23h2v-8.18c1.16,-0.41 2,-1.51 2,-2.82V6h-2V2zM21,2c0,-0.55 -0.45,-1 -1,-1s-1,0.45 -1,1v4h-2v6c0,1.3 0.84,2.4 2,2.82V23h2v-8.18c1.16,-0.41 2,-1.51 2,-2.82V6h-2V2z" />
+        android:pathData="M4,12A1,1 0 1 1 6,12A1,1 0 1 1 4,12Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M11,12A1,1 0 1 1 13,12A1,1 0 1 1 11,12Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M18,12A1,1 0 1 1 20,12A1,1 0 1 1 18,12Z" />
 </vector>

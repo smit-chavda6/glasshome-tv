@@ -70,29 +70,56 @@
                     android:includeFontPadding="false"
                     android:visibility="gone" />
 
-                <com.gathin.tvhome.GlassClock
-                    android:id="@+id/date"
+                <!-- Date, and the weather beside it when Home settings turns it on; see Weather. -->
+                <LinearLayout
+                    android:id="@+id/dateRow"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:singleLine="true"
-                    android:format12Hour="@string/date_format"
-                    android:format24Hour="@string/date_format"
-                    android:textSize="19sp"
-                    android:fontFamily="@font/outfit"
-                    android:fontVariationSettings="'wght' 500"
-                    android:includeFontPadding="false" />
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <com.gathin.tvhome.GlassClock
+                        android:id="@+id/date"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:singleLine="true"
+                        android:format12Hour="@string/date_format"
+                        android:format24Hour="@string/date_format"
+                        android:textSize="20sp"
+                        android:fontFamily="@font/outfit"
+                        android:fontVariationSettings="'wght' 500"
+                        android:letterSpacing="0.02"
+                        android:includeFontPadding="false" />
+
+                    <TextView
+                        android:id="@+id/weather"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="18dp"
+                        android:singleLine="true"
+                        android:textColor="#EBFFFFFF"
+                        android:textSize="20sp"
+                        android:fontFamily="@font/outfit"
+                        android:fontVariationSettings="'wght' 500"
+                        android:fontFeatureSettings="tnum"
+                        android:includeFontPadding="false"
+                        android:shadowColor="#80000000"
+                        android:shadowDy="1"
+                        android:shadowRadius="6"
+                        android:visibility="gone" />
+                </LinearLayout>
 
                 <com.gathin.tvhome.GlassClock
                     android:id="@+id/clock"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="-17dp"
+                    android:layout_marginTop="-20dp"
                     android:format12Hour="h:mm"
                     android:format24Hour="HH:mm"
-                    android:textSize="88sp"
+                    android:textSize="112sp"
                     android:fontFamily="@font/outfit"
-                    android:fontVariationSettings="'wght' 400"
-                    android:letterSpacing="-0.02"
+                    android:fontVariationSettings="'wght' 300"
+                    android:letterSpacing="-0.03"
                     android:includeFontPadding="false" />
 
                 <TextClock
@@ -113,11 +140,40 @@
                 android:orientation="horizontal"
                 android:visibility="invisible">
 
+                <!-- Next aerial video; shown only while the Aerial wallpaper is on. First, so the other
+                     pills keep their places at the right. -->
+                <TextView
+                    android:id="@+id/btnAerial"
+                    style="@style/TopButton"
+                    android:singleLine="true"
+                    android:text="@string/aerial_next"
+                    android:drawableStart="@drawable/ic_next_video"
+                    android:visibility="gone"
+                    android:nextFocusDown="@+id/grid" />
+
+                <!-- Free RAM; opens RAM, storage and "Free up memory". See showMemory(). First, so the
+                     other pills keep their places at the right. -->
+                <TextView
+                    android:id="@+id/btnMemory"
+                    style="@style/TopButton"
+                    android:singleLine="true"
+                    android:text="@string/memory"
+                    android:drawableStart="@drawable/ic_memory"
+                    android:nextFocusDown="@+id/grid" />
+
                 <TextView
                     android:id="@+id/btnInputs"
                     style="@style/TopButton"
                     android:text="@string/inputs"
                     android:drawableStart="@drawable/ic_input"
+                    android:nextFocusDown="@+id/grid" />
+
+                <!-- Shown only while a USB device is attached; see updateUsbButton(). -->
+                <TextView
+                    android:id="@+id/btnUsb"
+                    style="@style/TopButton"
+                    android:text="@string/usb"
+                    android:drawableStart="@drawable/ic_usb"
                     android:nextFocusDown="@+id/grid" />
 
                 <TextView

@@ -16,8 +16,8 @@ import java.util.Set;
  */
 final class LauncherPrefs {
 
-    static final int DEF_ICON_DP = 66, DEF_GAP_DP = 18, DEF_VISIBLE = 8, DEF_BOTTOM_DP = 18, DEF_CLOCK_SP = 88,
-            DEF_DATE_SP = 19, DEF_CLOCK_TOP_DP = 56, DEF_CLOCK_WEIGHT = 400,
+    static final int DEF_ICON_DP = 66, DEF_GAP_DP = 18, DEF_VISIBLE = 8, DEF_BOTTOM_DP = 18, DEF_CLOCK_SP = 112,
+            DEF_DATE_SP = 20, DEF_CLOCK_TOP_DP = 48, DEF_CLOCK_WEIGHT = 300,
             DEF_GLASS_EDGE = 3, DEF_GLASS_BRIGHT = 100, DEF_SHADE = 70, DEF_SHADE_HEIGHT = 260,
             DEF_CLOCK_SHADOW = 50, DEF_WALL_DIM = 15, DEF_ICON_THEME = 0, DEF_ICON_TINT = 0;
 
@@ -30,16 +30,28 @@ final class LauncherPrefs {
             GLASS_EDGE = "glass_edge", GLASS_BRIGHT = "glass_bright", SHADE = "bottom_shade",
             SHADE_HEIGHT = "bottom_shade_dp", CLOCK_SHADOW = "clock_shadow", WALLPAPER = "wallpaper",
             WALL_DIM = "wallpaper_dim", GLOW = "app_glow", WALL_FILE = "wallpaper_file",
-            ICON_THEME = "icon_theme", ICON_TINT = "icon_tint";
+            ICON_THEME = "icon_theme", ICON_TINT = "icon_tint",
+            WEATHER = "weather", WEATHER_UNIT = "weather_unit", AERIAL_CAT = "aerial_category",
+            AERIAL_EVERY = "aerial_every", AERIAL_NAME = "aerial_name", AERIAL_NEXT = "aerial_next",
+            AERIAL_QUALITY = "aerial_quality", CLOCK_STYLE = "clock_style", DOCK_STYLE = "dock_style",
+            DOCK_NAME = "dock_name", DOCK_AUTOHIDE = "dock_autohide",
+            NOW_PLAYING = "now_playing", MUSIC_MODE = "music_mode",
+            LYRICS_SCRIPT = "lyrics_script";
 
     /** Keys Home applies in place with a crossfade instead of rebuilding itself. */
     static final java.util.Set<String> WALLPAPER_KEYS = new java.util.HashSet<>(
-            java.util.Arrays.asList(WALLPAPER, WALL_FILE, WALL_DIM));
+            java.util.Arrays.asList(WALLPAPER, WALL_FILE, WALL_DIM, AERIAL_CAT, AERIAL_EVERY, AERIAL_NAME, AERIAL_NEXT,
+                    AERIAL_QUALITY));
 
     private final SharedPreferences sp;
 
     private LauncherPrefs(Context ctx) {
         sp = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+        if (sp.contains("assistant_key") || sp.contains("assistant_on")) {
+            // The Ask assistant was removed: don't keep its API key on the TV.
+            sp.edit().remove("assistant_on").remove("assistant_key").remove("assistant_mic").apply();
+            ctx.deleteSharedPreferences("assistant");
+        }
     }
 
     /** The underlying store, for Home to listen to while the settings panel is open over it. */
@@ -103,6 +115,10 @@ final class LauncherPrefs {
 
     boolean getBool(String key) {
         return sp.getBoolean(key, true);
+    }
+
+    boolean getBool(String key, boolean def) {
+        return sp.getBoolean(key, def);
     }
 
     /** Packages in the order the owner arranged them; apps not listed follow in the default order. */

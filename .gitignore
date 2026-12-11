@@ -17,3 +17,6 @@ tools/restore-my-tv.sh
 adbkey
 adbkey.pub
 tools/venv
+
+# depth wallpaper previews
+build/scenes/
