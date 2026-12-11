@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/glassos/home.png" alt="glassOS-tv home screen: frosted clock over an aurora photo, with a glass dock of app icons" width="820">
+  <img src="docs/glassos/home.jpg" alt="GlassHome TV: the clock sits behind misty hills at sunrise, over a glass capsule dock with Prime Video focused" width="820">
 </p>
 
 <p align="center">
@@ -19,9 +19,9 @@
 > grew from [CleanYourTV](https://github.com/Gathin23/cleanyourtv). See [what's new](#whats-new-in-this-version).
 > The app and its scripts keep the name glassOS-tv.
 
-| Before (stock Google TV) | After (glassOS-tv) |
+| Before (stock Google TV) | After (GlassHome TV) |
 |---|---|
-| ![Stock Google TV home with ad rows](docs/glassos/stock.png) | ![glassOS-tv home](docs/glassos/home.png) |
+| ![Stock Google TV home with ad rows](docs/glassos/stock.png) | ![GlassHome TV home screen](docs/glassos/home.jpg) |
 
 ## What's new in this version
 
@@ -77,8 +77,12 @@ Open **Home settings** by holding OK on the Settings icon at the end of the dock
   lyrics in music mode.
 
 <p align="center">
-  <img src="docs/glassos/panel.png" alt="Home settings panel floating on the right with Home visible behind it" width="410">
-  <img src="docs/glassos/inputs.png" alt="Inputs menu under the Inputs pill listing HDMI 1, HDMI 2, AV and Live TV" width="410">
+  <img src="docs/glassos/panel.jpg" alt="Home settings panel floating on the right with Home visible behind it" width="410">
+  <img src="docs/glassos/inputs.jpg" alt="Inputs menu under the Inputs pill listing HDMI 1, HDMI 2, HDMI 3 and AV" width="410">
+</p>
+
+<p align="center">
+  <img src="docs/glassos/memory.jpg" alt="Memory menu showing free RAM and storage, with Free up memory selected" width="820">
 </p>
 
 <p align="center">
