@@ -10,6 +10,11 @@
   <img src="docs/glassos/home.png" alt="glassOS-tv home screen: frosted clock over an aurora photo, with a glass dock of app icons" width="820">
 </p>
 
+<p align="center">
+  <a href="https://github.com/smit-chavda6"><img src="https://github.com/smit-chavda6.png?size=160" alt="Smit Chavda" width="64"></a><br>
+  Made by <a href="https://github.com/smit-chavda6"><b>Smit Chavda</b></a>
+</p>
+
 > GlassHome TV is a modified version of [jmarknavarro/glassOS-tv](https://github.com/jmarknavarro/glassOS-tv), which
 > grew from [CleanYourTV](https://github.com/Gathin23/cleanyourtv). See [what's new](#whats-new-in-this-version).
 > The app and its scripts keep the name glassOS-tv.
@@ -194,6 +199,12 @@ turns a photo with open sky into a depth wallpaper. You can send yours in too.
 It should work on most Android TV and Google TV sets (Xiaomi, TCL, Hisense, Sony, Philips, Nvidia
 Shield). Not on Samsung Tizen, LG webOS or Fire TV. Tried it on another TV? Open an issue or PR with your
 model.
+
+## Author
+
+GlassHome TV is developed by **[Smit Chavda](https://github.com/smit-chavda6)**. Questions, ideas, a depth
+wallpaper to share, or a TV to add to the list? Open an
+[issue](https://github.com/smit-chavda6/glasshome-tv/issues) or a pull request.
 
 ## Credits
 
