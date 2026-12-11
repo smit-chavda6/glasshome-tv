@@ -152,8 +152,8 @@ When you're done, turn USB debugging off again and revoke the authorisations: po
 ### Debloat (optional)
 
 This project keeps CleanYourTV's debloat tooling: back up, disable telemetry and ad rows in small
-batches, and restore with one script. See [docs/CLEANYOURTV.md](docs/CLEANYOURTV.md) and the per-model
-lists in [examples/](examples), including
+batches, and restore with one script. See [docs/CLEANYOURTV.md](docs/CLEANYOURTV.md) and the
+159 TV lists in [examples/](examples), one per model, including
 [examples/xiaomi-mitv-axfu0](examples/xiaomi-mitv-axfu0/debloat.txt). Nothing is uninstalled.
 
 ## Using it
