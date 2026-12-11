@@ -86,7 +86,7 @@ Open **Home settings** by holding OK on the Settings icon at the end of the dock
 </p>
 
 <p align="center">
-  <img src="docs/glassos/icon-styles.png" alt="The same dock icons in the Original, Dark, Clear and Tinted styles" width="820">
+  <img src="docs/glassos/icon-styles.jpg" alt="The same dock icons in the Original, Dark, Clear and Tinted styles" width="820">
 </p>
 
 ## Install with Claude Code
